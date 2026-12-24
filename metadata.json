@@ -1,0 +1,6 @@
+{
+  "name": "Cadence",
+  "description": "Offline-first project task tracker with interactive metrics and a Friday weekly email report generator for Ms. Thess.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
