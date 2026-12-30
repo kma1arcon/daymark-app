@@ -2,6 +2,8 @@ import type { Project, SavedReport, WorkspaceData, WorkspaceSettings, Task } fro
 import { DEFAULT_SETTINGS } from '../types';
 import { generateTaskImpact } from '../utils/impact';
 
+import { isoToLocalDateString } from '../utils/dates';
+
 const DB_NAME = 'CadenceTrackerDB';
 const DB_VERSION = 1;
 const STORE_NAME = 'workspace';
@@ -22,14 +24,31 @@ function hydrateWorkspaceData(raw: WorkspaceData): WorkspaceData {
       rawSettings.senderRole === 'Project Coordinator' ? 'Analyst' : rawSettings.senderRole,
   };
 
-  // Seamless migration ensuring older stored tasks gain an impact string automatically
+  // Seamless migration ensuring older stored tasks gain schedule dates and impact automatically
   const tasks: Task[] = ((raw.tasks as Task[]) ?? []).map((task) => {
-    if (typeof task.impact === 'string' && task.impact.trim()) {
-      return task;
+    const plannedEndDate = task.plannedEndDate || task.dueDate || '';
+    const plannedStartDate = typeof task.plannedStartDate === 'string' ? task.plannedStartDate : '';
+    const actualStartDate = typeof task.actualStartDate === 'string' ? task.actualStartDate : '';
+    const actualEndDate =
+      typeof task.actualEndDate === 'string' && task.actualEndDate
+        ? task.actualEndDate
+        : task.status === 'completed' && task.completedAt
+        ? isoToLocalDateString(task.completedAt)
+        : '';
+    const nextTask: Task = {
+      ...task,
+      dueDate: plannedEndDate,
+      plannedStartDate,
+      plannedEndDate,
+      actualStartDate,
+      actualEndDate,
+    };
+    if (typeof nextTask.impact === 'string' && nextTask.impact.trim()) {
+      return nextTask;
     }
     return {
-      ...task,
-      impact: generateTaskImpact(task, projectMap.get(task.projectId)),
+      ...nextTask,
+      impact: generateTaskImpact(nextTask, projectMap.get(nextTask.projectId)),
     };
   });
 

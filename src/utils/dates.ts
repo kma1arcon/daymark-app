@@ -143,3 +143,56 @@ export function formatDateTimeReadable(isoStr: string): string {
     minute: '2-digit',
   });
 }
+
+export interface ScheduleDates {
+  plannedStartDate: string;
+  plannedEndDate: string;
+  actualStartDate: string;
+  actualEndDate: string;
+}
+
+export function validateScheduleDates(dates: Partial<ScheduleDates>): string | null {
+  if (dates.plannedStartDate && dates.plannedEndDate && dates.plannedEndDate < dates.plannedStartDate) {
+    return 'Planned End Date cannot be earlier than Planned Start Date.';
+  }
+  if (dates.actualStartDate && dates.actualEndDate && dates.actualEndDate < dates.actualStartDate) {
+    return 'Actual End Date cannot be earlier than Actual Start Date.';
+  }
+  return null;
+}
+
+export interface ScheduleVariance {
+  label: string;
+  tone: 'early' | 'ontime' | 'late';
+  diffDays: number; // negative = early, 0 = on time, positive = late
+}
+
+export function getScheduleVariance(
+  plannedEndDate: string,
+  actualEndDate: string
+): ScheduleVariance | null {
+  if (!plannedEndDate || !actualEndDate) return null;
+  const diffDays = daysBetween(plannedEndDate, actualEndDate);
+  if (diffDays === null) return null;
+  if (diffDays === 0) return { label: 'On time', tone: 'ontime', diffDays: 0 };
+  if (diffDays < 0) {
+    return { label: `${Math.abs(diffDays)}d early`, tone: 'early', diffDays };
+  }
+  return { label: `${diffDays}d late`, tone: 'late', diffDays };
+}
+
+export function formatCompactDateRange(startStr: string, endStr: string): string {
+  if (!startStr && !endStr) return '';
+  if (startStr && !endStr) return formatShortDate(startStr);
+  if (!startStr && endStr) return formatShortDate(endStr);
+  if (startStr === endStr) return formatShortDate(endStr);
+  const s = parseLocalDate(startStr);
+  const e = parseLocalDate(endStr);
+  if (!s || !e) return '';
+  if (s.getFullYear() === e.getFullYear() && s.getMonth() === e.getMonth()) {
+    const month = s.toLocaleDateString('en-US', { month: 'short' });
+    return `${month} ${s.getDate()}–${e.getDate()}`;
+  }
+  return `${formatShortDate(startStr)}–${formatShortDate(endStr)}`;
+}
+

@@ -35,6 +35,10 @@ export interface TaskInput {
   status: TaskStatus;
   priority: Task['priority'];
   dueDate: string;
+  plannedStartDate?: string;
+  plannedEndDate?: string;
+  actualStartDate?: string;
+  actualEndDate?: string;
   progress: number;
   notes: string;
   impact?: string;
@@ -142,7 +146,22 @@ export function useWorkspace() {
   const addTask = useCallback(
     (input: TaskInput): Task => {
       const nowIso = new Date().toISOString();
+      const today = getTodayString();
       const normalizedProgress = normalizeProgressForStatus(input.status, input.progress);
+      const plannedEndDate = input.plannedEndDate !== undefined ? input.plannedEndDate : input.dueDate;
+      const plannedStartDate = input.plannedStartDate ?? '';
+      const actualStartDate =
+        input.actualStartDate !== undefined && input.actualStartDate !== ''
+          ? input.actualStartDate
+          : input.status === 'in_progress'
+          ? today
+          : '';
+      const actualEndDate =
+        input.actualEndDate !== undefined && input.actualEndDate !== ''
+          ? input.actualEndDate
+          : input.status === 'completed'
+          ? today
+          : '';
       const project = projects.find((p) => p.id === input.projectId);
       const rawImpact = input.impact?.trim() ?? '';
       const impact =
@@ -153,11 +172,13 @@ export function useWorkspace() {
             status: input.status,
             priority: input.priority,
             progress: normalizedProgress,
-            dueDate: input.dueDate,
+            dueDate: plannedEndDate,
+            plannedEndDate,
+            actualEndDate,
             notes: input.notes,
           },
           project,
-          getTodayString()
+          today
         );
       const task: Task = {
         id: createId('task'),
@@ -165,7 +186,11 @@ export function useWorkspace() {
         title: input.title.trim(),
         status: input.status,
         priority: input.priority,
-        dueDate: input.dueDate,
+        dueDate: plannedEndDate,
+        plannedStartDate,
+        plannedEndDate,
+        actualStartDate,
+        actualEndDate,
         progress: normalizedProgress,
         notes: input.notes.trim(),
         impact,
@@ -181,6 +206,7 @@ export function useWorkspace() {
 
   const updateTask = useCallback((id: string, patch: Partial<TaskInput>) => {
     const nowIso = new Date().toISOString();
+    const today = getTodayString();
     setTasks((prev) =>
       prev.map((t) => {
         if (t.id !== id) return t;
@@ -189,13 +215,43 @@ export function useWorkspace() {
         const nextProgress = normalizeProgressForStatus(nextStatus, rawProgress);
         const completedAt =
           nextStatus === 'completed' ? t.completedAt ?? nowIso : null;
+        const nextPlannedEndDate =
+          patch.plannedEndDate !== undefined
+            ? patch.plannedEndDate
+            : patch.dueDate !== undefined
+            ? patch.dueDate
+            : t.plannedEndDate || t.dueDate;
+        const nextPlannedStartDate =
+          patch.plannedStartDate !== undefined ? patch.plannedStartDate : t.plannedStartDate;
+        let nextActualStartDate =
+          patch.actualStartDate !== undefined ? patch.actualStartDate : t.actualStartDate;
+        if (
+          patch.actualStartDate === undefined &&
+          patch.status === 'in_progress' &&
+          !nextActualStartDate
+        ) {
+          nextActualStartDate = today;
+        }
+        let nextActualEndDate =
+          patch.actualEndDate !== undefined ? patch.actualEndDate : t.actualEndDate;
+        if (
+          patch.actualEndDate === undefined &&
+          patch.status === 'completed' &&
+          !nextActualEndDate
+        ) {
+          nextActualEndDate = today;
+        }
         return {
           ...t,
           projectId: patch.projectId ?? t.projectId,
           title: patch.title !== undefined ? patch.title.trim() : t.title,
           status: nextStatus,
           priority: patch.priority ?? t.priority,
-          dueDate: patch.dueDate !== undefined ? patch.dueDate : t.dueDate,
+          dueDate: nextPlannedEndDate,
+          plannedStartDate: nextPlannedStartDate,
+          plannedEndDate: nextPlannedEndDate,
+          actualStartDate: nextActualStartDate,
+          actualEndDate: nextActualEndDate,
           progress: nextProgress,
           notes: patch.notes !== undefined ? patch.notes.trim() : t.notes,
           impact: patch.impact !== undefined ? patch.impact.trim() : t.impact,

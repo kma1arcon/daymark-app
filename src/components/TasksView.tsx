@@ -10,7 +10,13 @@ import type {
   TaskStatus,
 } from '../types';
 import { PRIORITY_LABELS, PROJECT_COLOR_STYLES, STATUS_LABELS } from '../types';
-import { formatShortDate, getRelativeDueLabel, isOverdue } from '../utils/dates';
+import {
+  formatCompactDateRange,
+  formatShortDate,
+  getRelativeDueLabel,
+  getScheduleVariance,
+  isOverdue,
+} from '../utils/dates';
 
 interface TasksViewProps {
   projects: Project[];
@@ -285,7 +291,7 @@ export function TasksView({
                   <th className="py-3 px-3 font-medium">Status</th>
                   <th className="py-3 px-3 font-medium">Priority</th>
                   <th className="py-3 px-3 font-medium w-44">Progress</th>
-                  <th className="py-3 px-3 font-medium text-right">Due Date</th>
+                  <th className="py-3 px-3 font-medium text-right">Schedule</th>
                   <th className="py-3 pl-3 pr-5 font-medium text-right">Actions</th>
                 </tr>
               </thead>
@@ -293,7 +299,11 @@ export function TasksView({
                 {filteredTasks.map((task) => {
                   const project = projectMap.get(task.projectId);
                   const colorStyle = project ? PROJECT_COLOR_STYLES[project.color] : null;
-                  const overdue = isOverdue(task.dueDate, task.status, todayStr);
+                  const plannedEnd = task.plannedEndDate || task.dueDate;
+                  const plannedRange = formatCompactDateRange(task.plannedStartDate, plannedEnd);
+                  const actualRange = formatCompactDateRange(task.actualStartDate, task.actualEndDate);
+                  const variance = getScheduleVariance(plannedEnd, task.actualEndDate);
+                  const overdue = isOverdue(plannedEnd, task.status, todayStr);
                   const displayedProgress = task.status === 'completed' ? 100 : task.progress;
                   return (
                     <tr
@@ -394,18 +404,35 @@ export function TasksView({
                               : 'text-slate-700 dark:text-slate-300'
                           }`}
                         >
-                          {task.dueDate ? formatShortDate(task.dueDate) : '—'}
+                          {plannedRange ? `P: ${plannedRange}` : '—'}
                         </div>
-                        {task.dueDate && (
+                        {actualRange && (
+                          <div className="font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-400 mt-0.5">
+                            A: {actualRange}
+                          </div>
+                        )}
+                        {variance ? (
                           <div
-                            className={`text-[11px] tabular-nums ${
-                              overdue
+                            className={`text-[11px] tabular-nums font-medium mt-0.5 ${
+                              variance.tone === 'late'
                                 ? 'text-red-600 dark:text-red-400'
-                                : 'text-slate-500 dark:text-slate-400'
+                                : 'text-emerald-700 dark:text-emerald-400'
                             }`}
                           >
-                            {getRelativeDueLabel(task.dueDate, task.status, todayStr)}
+                            {variance.label}
                           </div>
+                        ) : (
+                          plannedEnd && (
+                            <div
+                              className={`text-[11px] tabular-nums mt-0.5 ${
+                                overdue
+                                  ? 'text-red-600 dark:text-red-400'
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {getRelativeDueLabel(plannedEnd, task.status, todayStr)}
+                            </div>
+                          )
                         )}
                       </td>
 
@@ -464,7 +491,9 @@ export function TasksView({
                     colTasks.map((task) => {
                       const project = projectMap.get(task.projectId);
                       const colorStyle = project ? PROJECT_COLOR_STYLES[project.color] : null;
-                      const overdue = isOverdue(task.dueDate, task.status, todayStr);
+                      const plannedEnd = task.plannedEndDate || task.dueDate;
+                      const variance = getScheduleVariance(plannedEnd, task.actualEndDate);
+                      const overdue = isOverdue(plannedEnd, task.status, todayStr);
                       const displayedProgress = task.status === 'completed' ? 100 : task.progress;
                       return (
                         <article
@@ -524,12 +553,20 @@ export function TasksView({
                               </span>
                               <span
                                 className={
-                                  overdue
+                                  variance
+                                    ? variance.tone === 'late'
+                                      ? 'text-red-700 dark:text-red-400 font-medium'
+                                      : 'text-emerald-700 dark:text-emerald-400 font-medium'
+                                    : overdue
                                     ? 'text-red-700 dark:text-red-400 font-medium'
                                     : 'text-slate-500 dark:text-slate-400'
                                 }
                               >
-                                {task.dueDate ? formatShortDate(task.dueDate) : 'No date'}
+                                {variance
+                                  ? `${formatShortDate(task.actualEndDate)} · ${variance.label}`
+                                  : plannedEnd
+                                  ? formatShortDate(plannedEnd)
+                                  : 'No date'}
                               </span>
                             </div>
                           </div>

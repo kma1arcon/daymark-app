@@ -515,7 +515,7 @@ export function ReportView({
                 { key: 'includeNotes', label: 'Task notes' },
                 { key: 'includeImpact', label: 'Impact statements' },
                 { key: 'includeProgress', label: 'Progress %' },
-                { key: 'includeDueDates', label: 'Due dates' },
+                { key: 'includeDueDates', label: 'Schedule dates' },
                 { key: 'includePriority', label: 'Priority' },
               ].map((item) => (
                 <label key={item.key} className="inline-flex items-center gap-2 cursor-pointer">

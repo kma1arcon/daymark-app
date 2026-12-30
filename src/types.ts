@@ -44,7 +44,11 @@ export interface Task {
   title: string;
   status: TaskStatus;
   priority: TaskPriority;
-  dueDate: string; // YYYY-MM-DD or ''
+  dueDate: string; // YYYY-MM-DD or '' (kept synchronized with plannedEndDate)
+  plannedStartDate: string; // YYYY-MM-DD or ''
+  plannedEndDate: string; // YYYY-MM-DD or ''
+  actualStartDate: string; // YYYY-MM-DD or ''
+  actualEndDate: string; // YYYY-MM-DD or ''
   progress: number; // 0..100 integer
   notes: string;
   impact: string; // Performance evaluation impact statement

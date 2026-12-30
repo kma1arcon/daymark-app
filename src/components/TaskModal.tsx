@@ -3,7 +3,11 @@ import { RefreshCw, Trash2, X } from 'lucide-react';
 import type { Project, Task, TaskPriority, TaskStatus } from '../types';
 import { PRIORITY_LABELS, STATUS_LABELS } from '../types';
 import type { TaskInput } from '../hooks/useWorkspace';
-import { getTodayString } from '../utils/dates';
+import {
+  getScheduleVariance,
+  getTodayString,
+  validateScheduleDates,
+} from '../utils/dates';
 import { generateTaskImpact } from '../utils/impact';
 
 interface TaskModalProps {
@@ -32,7 +36,10 @@ export function TaskModal({
   const [projectId, setProjectId] = useState('');
   const [status, setStatus] = useState<TaskStatus>('not_started');
   const [priority, setPriority] = useState<TaskPriority>('medium');
-  const [dueDate, setDueDate] = useState('');
+  const [plannedStartDate, setPlannedStartDate] = useState('');
+  const [plannedEndDate, setPlannedEndDate] = useState('');
+  const [actualStartDate, setActualStartDate] = useState('');
+  const [actualEndDate, setActualEndDate] = useState('');
   const [progress, setProgress] = useState(0);
   const [notes, setNotes] = useState('');
   const [impact, setImpact] = useState('');
@@ -46,11 +53,15 @@ export function TaskModal({
       setProjectId(editingTask.projectId);
       setStatus(editingTask.status);
       setPriority(editingTask.priority);
-      setDueDate(editingTask.dueDate);
+      setPlannedStartDate(editingTask.plannedStartDate ?? '');
+      setPlannedEndDate(editingTask.plannedEndDate || editingTask.dueDate || '');
+      setActualStartDate(editingTask.actualStartDate ?? '');
+      setActualEndDate(editingTask.actualEndDate ?? '');
       setProgress(editingTask.status === 'completed' ? 100 : editingTask.progress);
       setNotes(editingTask.notes);
       setImpact(editingTask.impact ?? '');
     } else {
+      const today = getTodayString();
       const initialProject =
         defaultProjectId && projects.some((p) => p.id === defaultProjectId)
           ? defaultProjectId
@@ -59,7 +70,10 @@ export function TaskModal({
       setProjectId(initialProject);
       setStatus('in_progress');
       setPriority('medium');
-      setDueDate(getTodayString());
+      setPlannedStartDate(today);
+      setPlannedEndDate(today);
+      setActualStartDate(today);
+      setActualEndDate('');
       setProgress(0);
       setNotes('');
       setImpact('');
@@ -78,14 +92,19 @@ export function TaskModal({
 
   if (!open) return null;
 
+  const liveVariance = getScheduleVariance(plannedEndDate, actualEndDate);
+
   const handleStatusChange = (next: TaskStatus) => {
+    const today = getTodayString();
     setStatus(next);
     if (next === 'completed') {
       setProgress(100);
+      if (!actualEndDate) setActualEndDate(today);
     } else if (next === 'not_started' && progress === 100) {
       setProgress(0);
-    } else if (next === 'in_progress' && progress === 0) {
-      setProgress(25);
+    } else if (next === 'in_progress') {
+      if (progress === 0) setProgress(25);
+      if (!actualStartDate) setActualStartDate(today);
     }
   };
 
@@ -101,7 +120,9 @@ export function TaskModal({
         status,
         priority,
         progress: status === 'completed' ? 100 : progress,
-        dueDate,
+        dueDate: plannedEndDate,
+        plannedEndDate,
+        actualEndDate,
         notes: notes.trim(),
       },
       project,
@@ -121,13 +142,27 @@ export function TaskModal({
       setError('Please select a project for this task.');
       return;
     }
+    const scheduleError = validateScheduleDates({
+      plannedStartDate,
+      plannedEndDate,
+      actualStartDate,
+      actualEndDate,
+    });
+    if (scheduleError) {
+      setError(scheduleError);
+      return;
+    }
     onSave(
       {
         title: title.trim(),
         projectId,
         status,
         priority,
-        dueDate,
+        dueDate: plannedEndDate,
+        plannedStartDate,
+        plannedEndDate,
+        actualStartDate,
+        actualEndDate,
         progress: status === 'completed' ? 100 : progress,
         notes: notes.trim(),
         impact: impact.trim(),
@@ -144,8 +179,8 @@ export function TaskModal({
       aria-modal="true"
       aria-labelledby="task-modal-title"
     >
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-[#111827]">
-        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 dark:border-slate-800">
+      <div className="w-full max-w-xl max-h-[90vh] flex flex-col rounded-lg border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-[#111827] overflow-hidden">
+        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-3.5 dark:border-slate-800 shrink-0">
           <h2
             id="task-modal-title"
             className="font-display text-base font-semibold text-slate-900 dark:text-slate-100"
@@ -162,7 +197,8 @@ export function TaskModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="flex flex-col min-h-0 flex-1">
+          <div className="overflow-y-auto px-6 py-4 space-y-3.5 flex-1">
           {error && (
             <div
               role="alert"
@@ -193,45 +229,27 @@ export function TaskModal({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label
-                htmlFor="task-project"
-                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
-              >
-                Project *
-              </label>
-              <select
-                id="task-project"
-                value={projectId}
-                onChange={(e) => setProjectId(e.target.value)}
-                className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              >
-                {projects.length === 0 && <option value="">No projects yet</option>}
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                    {p.archived ? ' (Archived)' : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="task-due"
-                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
-              >
-                Due Date
-              </label>
-              <input
-                id="task-due"
-                type="date"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-              />
-            </div>
+          <div>
+            <label
+              htmlFor="task-project"
+              className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+            >
+              Project *
+            </label>
+            <select
+              id="task-project"
+              value={projectId}
+              onChange={(e) => setProjectId(e.target.value)}
+              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            >
+              {projects.length === 0 && <option value="">No projects yet</option>}
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                  {p.archived ? ' (Archived)' : ''}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -278,6 +296,108 @@ export function TaskModal({
             </div>
           </div>
 
+          {/* Schedule: Planned & Actual Start/End Dates */}
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                Schedule
+              </h3>
+              {liveVariance ? (
+                <span
+                  className={`font-mono text-xs tabular-nums font-medium ${
+                    liveVariance.tone === 'late'
+                      ? 'text-red-700 dark:text-red-400'
+                      : 'text-emerald-700 dark:text-emerald-400'
+                  }`}
+                >
+                  {liveVariance.label}
+                </span>
+              ) : (
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Planned End drives overdue checks
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="task-planned-start"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  Planned Start Date
+                </label>
+                <input
+                  id="task-planned-start"
+                  type="date"
+                  value={plannedStartDate}
+                  onChange={(e) => {
+                    setPlannedStartDate(e.target.value);
+                    if (error) setError('');
+                  }}
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="task-planned-end"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  Planned End Date
+                </label>
+                <input
+                  id="task-planned-end"
+                  type="date"
+                  value={plannedEndDate}
+                  onChange={(e) => {
+                    setPlannedEndDate(e.target.value);
+                    if (error) setError('');
+                  }}
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="task-actual-start"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  Actual Start Date
+                </label>
+                <input
+                  id="task-actual-start"
+                  type="date"
+                  value={actualStartDate}
+                  onChange={(e) => {
+                    setActualStartDate(e.target.value);
+                    if (error) setError('');
+                  }}
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="task-actual-end"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  Actual End Date
+                </label>
+                <input
+                  id="task-actual-end"
+                  type="date"
+                  value={actualEndDate}
+                  onChange={(e) => {
+                    setActualEndDate(e.target.value);
+                    if (error) setError('');
+                  }}
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+              </div>
+            </div>
+          </div>
+
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label
@@ -312,7 +432,7 @@ export function TaskModal({
             </label>
             <textarea
               id="task-notes"
-              rows={3}
+              rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder={
@@ -343,15 +463,16 @@ export function TaskModal({
             </div>
             <textarea
               id="task-impact"
-              rows={4}
+              rows={3}
               value={impact}
               onChange={(e) => setImpact(e.target.value)}
               placeholder="Evaluation-ready outcome statement. Leave blank to auto-generate on save."
               className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
           </div>
+          </div>
 
-          <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex items-center justify-between gap-3 px-6 py-3.5 border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111827] shrink-0">
             <div>
               {editingTask && onRequestDelete && (
                 <button

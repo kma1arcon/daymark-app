@@ -1,6 +1,6 @@
 import type { Project, Task, TaskPriority, TaskStatus } from '../types';
 import { PRIORITY_LABELS } from '../types';
-import { formatShortDate, isOverdue } from './dates';
+import { formatShortDate, getScheduleVariance, isOverdue } from './dates';
 
 export interface ImpactDraftInput {
   title: string;
@@ -8,6 +8,8 @@ export interface ImpactDraftInput {
   priority: TaskPriority;
   progress: number;
   dueDate: string;
+  plannedEndDate?: string;
+  actualEndDate?: string;
   notes: string;
 }
 
@@ -55,9 +57,23 @@ export function generateTaskImpact(
   const progress = task.status === 'completed' ? 100 : Math.max(0, Math.min(100, Math.round(task.progress)));
 
   if (task.status === 'completed') {
-    const timeliness = task.dueDate
-      ? `by ${formatShortDate(task.dueDate)}`
-      : 'within the reporting cycle';
+    const plannedEnd = task.plannedEndDate || task.dueDate;
+    const actualEnd = task.actualEndDate || '';
+    const variance = getScheduleVariance(plannedEnd, actualEnd);
+    let timeliness = 'within the reporting cycle';
+    if (actualEnd && variance) {
+      if (variance.tone === 'early') {
+        timeliness = `on ${formatShortDate(actualEnd)} (${variance.label} vs. ${formatShortDate(plannedEnd)} target)`;
+      } else if (variance.tone === 'ontime') {
+        timeliness = `on schedule (${formatShortDate(actualEnd)})`;
+      } else {
+        timeliness = `on ${formatShortDate(actualEnd)} (${variance.label} vs. ${formatShortDate(plannedEnd)} target)`;
+      }
+    } else if (actualEnd) {
+      timeliness = `on ${formatShortDate(actualEnd)}`;
+    } else if (plannedEnd) {
+      timeliness = `by ${formatShortDate(plannedEnd)}`;
+    }
     if (notes) {
       return `Completed "${title}" ${timeliness} for ${scope}, supporting a ${valuePhrase}. Outcome: ${notes}.`;
     }

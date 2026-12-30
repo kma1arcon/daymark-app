@@ -2,9 +2,11 @@ import type { Project, ReportOptions, Task } from '../types';
 import { PRIORITY_LABELS } from '../types';
 import {
   addDays,
+  formatCompactDateRange,
   formatDateRange,
   formatFullDate,
   formatShortDate,
+  getScheduleVariance,
   isoToLocalDateString,
 } from './dates';
 
@@ -116,8 +118,25 @@ function formatTaskMetaText(task: Task, projectName: string, options: ReportOpti
   if (includeProjectPrefix) parts.push(projectName);
   if (options.includePriority) parts.push(`${PRIORITY_LABELS[task.priority]} priority`);
   if (options.includeProgress && task.status !== 'completed') parts.push(`${task.progress}% complete`);
-  if (options.includeDueDates && task.dueDate) {
-    parts.push(`Due ${formatShortDate(task.dueDate)}`);
+  if (options.includeDueDates) {
+    const plannedEnd = task.plannedEndDate || task.dueDate;
+    const plannedRange = formatCompactDateRange(task.plannedStartDate, plannedEnd);
+    const actualRange = formatCompactDateRange(task.actualStartDate, task.actualEndDate);
+    if (task.status === 'completed' && task.actualEndDate) {
+      const variance = getScheduleVariance(plannedEnd, task.actualEndDate);
+      if (plannedEnd && variance) {
+        parts.push(`Actual ${formatShortDate(task.actualEndDate)} vs. Planned ${formatShortDate(plannedEnd)} — ${variance.label}`);
+      } else {
+        parts.push(`Actual ${actualRange || formatShortDate(task.actualEndDate)}`);
+      }
+    } else if (plannedRange) {
+      parts.push(task.plannedStartDate ? `Planned ${plannedRange}` : `Due ${plannedRange}`);
+      if (task.actualStartDate) {
+        parts.push(`Started ${formatShortDate(task.actualStartDate)}`);
+      }
+    } else if (task.actualStartDate) {
+      parts.push(`Started ${formatShortDate(task.actualStartDate)}`);
+    }
   }
   return parts.length > 0 ? ` (${parts.join(' · ')})` : '';
 }

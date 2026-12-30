@@ -1,5 +1,6 @@
 import type { Project, SavedReport, Task, WorkspaceData, WorkspaceSettings } from '../types';
 import { DEFAULT_SETTINGS, PRIORITY_LABELS, STATUS_LABELS } from '../types';
+import { isoToLocalDateString } from './dates';
 
 function escapeCsvCell(value: string | number): string {
   const str = String(value ?? '');
@@ -17,7 +18,10 @@ export function tasksToCsv(projects: Project[], tasks: Task[]): string {
     'Status',
     'Priority',
     'Progress (%)',
-    'Due Date',
+    'Planned Start Date',
+    'Planned End Date',
+    'Actual Start Date',
+    'Actual End Date',
     'Notes',
     'Impact (Performance Eval)',
     'Completed At',
@@ -32,7 +36,10 @@ export function tasksToCsv(projects: Project[], tasks: Task[]): string {
       STATUS_LABELS[task.status],
       PRIORITY_LABELS[task.priority],
       task.status === 'completed' ? 100 : task.progress,
-      task.dueDate || '',
+      task.plannedStartDate || '',
+      task.plannedEndDate || task.dueDate || '',
+      task.actualStartDate || '',
+      task.actualEndDate || '',
       task.notes || '',
       task.impact || '',
       task.completedAt || '',
@@ -115,24 +122,40 @@ export function parseWorkspaceBackup(rawJson: string): {
       ? t.priority
       : 'medium') as Task['priority'];
     const rawProgress = typeof t.progress === 'number' ? t.progress : 0;
+    const rawDue = typeof t.dueDate === 'string' ? t.dueDate : '';
+    const plannedEndDate =
+      typeof t.plannedEndDate === 'string' && t.plannedEndDate ? t.plannedEndDate : rawDue;
+    const plannedStartDate = typeof t.plannedStartDate === 'string' ? t.plannedStartDate : '';
+    const actualStartDate = typeof t.actualStartDate === 'string' ? t.actualStartDate : '';
+    const completedAt =
+      typeof t.completedAt === 'string'
+        ? t.completedAt
+        : status === 'completed'
+        ? nowIso
+        : null;
+    const actualEndDate =
+      typeof t.actualEndDate === 'string' && t.actualEndDate
+        ? t.actualEndDate
+        : status === 'completed' && completedAt
+        ? isoToLocalDateString(completedAt)
+        : '';
     tasks.push({
       id: t.id,
       projectId: t.projectId,
       title: t.title.trim(),
       status,
       priority,
-      dueDate: typeof t.dueDate === 'string' ? t.dueDate : '',
+      dueDate: plannedEndDate,
+      plannedStartDate,
+      plannedEndDate,
+      actualStartDate,
+      actualEndDate,
       progress: status === 'completed' ? 100 : Math.max(0, Math.min(100, Math.round(rawProgress))),
       notes: typeof t.notes === 'string' ? t.notes : '',
       impact: typeof t.impact === 'string' ? t.impact : '',
       createdAt: typeof t.createdAt === 'string' ? t.createdAt : nowIso,
       updatedAt: typeof t.updatedAt === 'string' ? t.updatedAt : nowIso,
-      completedAt:
-        typeof t.completedAt === 'string'
-          ? t.completedAt
-          : status === 'completed'
-          ? nowIso
-          : null,
+      completedAt,
     });
   }
 

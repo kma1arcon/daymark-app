@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addDays, formatDateRange, getWorkweekBounds, isOverdue, shiftWorkweek } from './dates';
+import {
+  addDays,
+  formatCompactDateRange,
+  formatDateRange,
+  getScheduleVariance,
+  getWorkweekBounds,
+  isOverdue,
+  shiftWorkweek,
+  validateScheduleDates,
+} from './dates';
 import { computeDashboardMetrics, filterAndSortTasks, normalizeProgressForStatus } from './metrics';
 import { compileWeeklyReport } from './report';
 import { parseWorkspaceBackup, tasksToCsv } from './csv';
@@ -51,6 +60,10 @@ const sampleTasks: Task[] = [
     status: 'completed',
     priority: 'high',
     dueDate: '2026-12-22',
+    plannedStartDate: '2026-12-18',
+    plannedEndDate: '2026-12-22',
+    actualStartDate: '2026-12-18',
+    actualEndDate: '2026-12-21',
     progress: 100,
     notes: 'Signed off by stakeholders.',
     impact: 'Aligned hero messaging with brand standards ahead of launch.',
@@ -65,6 +78,10 @@ const sampleTasks: Task[] = [
     status: 'in_progress',
     priority: 'medium',
     dueDate: '2026-12-25',
+    plannedStartDate: '2026-12-19',
+    plannedEndDate: '2026-12-25',
+    actualStartDate: '2026-12-19',
+    actualEndDate: '',
     progress: 60,
     notes: 'Testing mobile drawer transitions.',
     impact: 'Improved mobile navigation flow to 60% completion.',
@@ -79,6 +96,10 @@ const sampleTasks: Task[] = [
     status: 'blocked',
     priority: 'urgent',
     dueDate: '2026-12-21',
+    plannedStartDate: '2026-12-15',
+    plannedEndDate: '2026-12-21',
+    actualStartDate: '2026-12-16',
+    actualEndDate: '',
     progress: 40,
     notes: 'Waiting for legal redlines.',
     impact: 'Escalated legal SLA dependency early to keep timeline visible.',
@@ -93,6 +114,10 @@ const sampleTasks: Task[] = [
     status: 'not_started',
     priority: 'high',
     dueDate: '2026-12-29',
+    plannedStartDate: '2026-12-26',
+    plannedEndDate: '2026-12-29',
+    actualStartDate: '',
+    actualEndDate: '',
     progress: 0,
     notes: 'Scheduled with ops lead.',
     impact: 'Planned QA readiness walkthrough with Operations.',
@@ -107,6 +132,10 @@ const sampleTasks: Task[] = [
     status: 'completed',
     priority: 'low',
     dueDate: '2026-10-20',
+    plannedStartDate: '2026-10-01',
+    plannedEndDate: '2026-10-20',
+    actualStartDate: '2026-10-02',
+    actualEndDate: '2026-10-20',
     progress: 100,
     notes: '',
     impact: '',
@@ -262,17 +291,32 @@ test('CSV export escapes commas and JSON backup validator rejects malformed data
   const csv = tasksToCsv(sampleProjects, [
     { ...sampleTasks[0], notes: 'Updated copy, reviewed with "team"' },
   ]);
+  assert.match(csv, /Planned Start Date,Planned End Date,Actual Start Date,Actual End Date/);
   assert.match(csv, /Impact \(Performance Eval\)/);
   assert.match(csv, /"Updated copy, reviewed with ""team"""/);
 
   const bad = parseWorkspaceBackup('not json');
   assert.equal(bad.ok, false);
 
+  // Legacy backup without planned/actual schedule fields should hydrate cleanly
+  const legacyTask = {
+    id: 'legacy-1',
+    projectId: 'p1',
+    title: 'Legacy item',
+    status: 'completed',
+    priority: 'medium',
+    dueDate: '2026-12-22',
+    progress: 100,
+    notes: '',
+    createdAt: '2026-12-18T08:00:00.000Z',
+    updatedAt: '2026-12-22T15:00:00.000Z',
+    completedAt: '2026-12-22T15:00:00.000Z',
+  };
   const valid = parseWorkspaceBackup(
     JSON.stringify({
       version: 1,
       projects: sampleProjects.slice(0, 1),
-      tasks: [sampleTasks[0]],
+      tasks: [legacyTask],
       reports: [],
       settings: { recipientName: 'Ms. Thess', senderName: 'KM', senderRole: 'Analyst' },
     })
@@ -281,7 +325,51 @@ test('CSV export escapes commas and JSON backup validator rejects malformed data
   if (valid.ok) {
     assert.equal(valid.data.projects.length, 1);
     assert.equal(valid.data.tasks.length, 1);
+    assert.equal(valid.data.tasks[0].plannedEndDate, '2026-12-22');
+    assert.equal(valid.data.tasks[0].plannedStartDate, '');
+    assert.equal(valid.data.tasks[0].actualEndDate, '2026-12-22');
     assert.equal(valid.data.settings.recipientName, 'Ms. Thess');
     assert.equal(valid.data.settings.senderRole, 'Analyst');
   }
+});
+
+test('schedule date validation, variance calculation, and compact range formatting work accurately', () => {
+  assert.equal(
+    validateScheduleDates({
+      plannedStartDate: '2026-12-20',
+      plannedEndDate: '2026-12-22',
+      actualStartDate: '2026-12-20',
+      actualEndDate: '2026-12-21',
+    }),
+    null
+  );
+  assert.match(
+    validateScheduleDates({ plannedStartDate: '2026-12-25', plannedEndDate: '2026-12-20' }) ?? '',
+    /Planned End Date/
+  );
+  assert.match(
+    validateScheduleDates({ actualStartDate: '2026-12-25', actualEndDate: '2026-12-20' }) ?? '',
+    /Actual End Date/
+  );
+
+  assert.deepEqual(getScheduleVariance('2026-12-22', '2026-12-20'), {
+    label: '2d early',
+    tone: 'early',
+    diffDays: -2,
+  });
+  assert.deepEqual(getScheduleVariance('2026-12-22', '2026-12-22'), {
+    label: 'On time',
+    tone: 'ontime',
+    diffDays: 0,
+  });
+  assert.deepEqual(getScheduleVariance('2026-12-22', '2026-12-25'), {
+    label: '3d late',
+    tone: 'late',
+    diffDays: 3,
+  });
+  assert.equal(getScheduleVariance('2026-12-22', ''), null);
+
+  assert.equal(formatCompactDateRange('2026-12-18', '2026-12-22'), 'Dec 18–22');
+  assert.equal(formatCompactDateRange('2026-12-28', '2027-01-03'), 'Dec 28–Jan 3');
+  assert.equal(formatCompactDateRange('', '2026-12-22'), 'Dec 22');
 });
